@@ -407,7 +407,10 @@ function calc(Y, M) {
   f.sai = f.fixas + f.variaveis + f.planeadas + f.dividas + f.carro;
   f.sobra = f.receitas - f.sai;
 
-  const card = { rec: f.receitas, desp: despMov + fxDesp + sum(planM.filter(is('Planeada', 'Paga'))), inv: invMov + fxInv };
+  // já pago até hoje vs. por pagar até ao fim do mês
+  const today0 = todayIso();
+  const fixPago = conf.fixos.filter((x) => x.tipo === 'Despesa' && iso(Y, M, x.dia) <= today0).reduce((a, x) => a + fixoAt(x, i), 0);
+  const card = { rec: f.receitas, desp: despMov + fixPago + sum(planM.filter(is('Planeada', 'Paga'))) + pagM('Eu devo'), inv: invMov + fxInv, fixPago };
   card.taxa = card.rec ? (card.rec - card.desp) / card.rec : null;
   card.saldo = contas.reduce((a, c) => a + c.saldo, 0);
 
@@ -427,6 +430,8 @@ function calc(Y, M) {
     caixa: { obj: carroM, feito: paraCaixa, falta: Math.max(0, carroM - paraCaixa) },
   };
   const depoisEtf = f.sobra - Math.max(conf.metaInv, invFeito);
+  const porPagarMes = { fixos: fxDesp - fixPago, plan: sum(planM.filter(is('Planeada', 'Por pagar'))), div: proj('Eu devo'), carro: Math.max(0, carroM - paraCaixa) };
+  porPagarMes.total = porPagarMes.fixos + porPagarMes.plan + porPagarMes.div + porPagarMes.carro;
 
   // planeadas por pagar (todas, por data)
   const porPagar = recs.filter(is('Planeada', 'Por pagar')).sort((a, b) => String(a.Data).localeCompare(String(b.Data)));
@@ -446,7 +451,7 @@ function calc(Y, M) {
   etf.ganho = etf.valor - etf.custo; etf.rent = etf.custo > 0 ? etf.ganho / etf.custo : null;
 
   const divTot = { devo: divs.filter((d) => d.tipo === 'Eu devo').reduce((a, d) => a + d.falta, 0), devem: divs.filter((d) => d.tipo === 'Devem-me').reduce((a, d) => a + d.falta, 0) };
-  return { Y, M, contas, f, card, grupos, todo, depoisEtf, porPagar, etf, divs, divTot, pessoas: porPessoa(divs), today, trab: prev };
+  return { Y, M, contas, f, card, grupos, todo, depoisEtf, porPagar, porPagarMes, etf, divs, divTot, pessoas: porPessoa(divs), today, trab: prev };
 }
 
 /* ------------------------------------------------------------------ estado */
@@ -533,15 +538,21 @@ function viewResumo() {
     ${statusBanner()}
     <section class="hero mobile-hero"><div class="lbl">O que me sobra</div><div class="big">${eur(f.sobra)}</div>
       <div class="grid"><div class="mini"><div>Entra</div><div style="color:#8FE0B0">${eur(f.receitas)}</div></div><div class="mini"><div>Sai</div><div style="color:#F4A99F">${eur(f.sai)}</div></div></div>
+      <div class="grid" style="margin-top:10px"><div class="mini"><div>Já pago</div><div>${eur(m.card.desp)}</div></div><div class="mini"><div>Por pagar</div><div style="color:#F2C27B">${eur(m.porPagarMes.total)}</div></div></div>
       <div class="lbl" style="margin-top:12px">Depois dos ETFs: <b style="color:#fff">${eur(m.depoisEtf)}</b></div></section>
     <section class="desk" aria-label="Indicadores">
       <div class="k"><div class="l">Entra</div><div class="v pos">${eur(f.receitas)}</div><div class="s">${m.trab.uteis + m.trab.fds} dias trabalhados no mês anterior</div></div>
-      <div class="k"><div class="l">Sai</div><div class="v neg">${eur(f.sai)}</div><div class="s">fixas ${eur(f.fixas)} · planeadas ${eur(f.planeadas)}</div></div>
+      <div class="k"><div class="l">Despesas pagas</div><div class="v neg">${eur(m.card.desp)}</div><div class="s">das quais fixas ${eur(m.card.fixPago)}</div></div>
+      <div class="k"><div class="l">Por pagar até ao fim do mês</div><div class="v warn">${eur(m.porPagarMes.total)}</div><div class="s">fixos ${eur(m.porPagarMes.fixos)} · planeadas ${eur(m.porPagarMes.plan)} · dívidas ${eur(m.porPagarMes.div)} · carro ${eur(m.porPagarMes.carro)}</div></div>
       <div class="k"><div class="l">O que me sobra</div><div class="v">${eur(f.sobra)}</div><div class="s">depois dos ETFs: ${eur(m.depoisEtf)}</div></div>
       <div class="k dark"><div class="l">Saldo nas contas</div><div class="v">${eur(m.card.saldo)}</div><div class="s">hoje</div></div>
     </section>
     <div class="cols"><div>
       <section class="card"><h2>O mês em números</h2>${rows}</section>
+      <section class="card"><h2>Por pagar até ao fim do mês</h2>
+        ${[['Fixos ainda por debitar', m.porPagarMes.fixos], ['Planeadas por pagar', m.porPagarMes.plan], ['Dívidas com prazo neste mês', m.porPagarMes.div], ['Reserva do carro por passar', m.porPagarMes.carro]]
+          .map(([k, v]) => `<div class="row"><span class="muted">${k}</span><b>${eur(v)}</b></div>`).join('')}
+        <div class="row" style="font-weight:700"><span>Total</span><b class="warn">${eur(m.porPagarMes.total)}</b></div></section>
       <section class="card"><h2>A pôr de parte</h2>
         ${todo(m.todo.inv, 'Investir em ETFs', 'fica fora do que sobra')}
         ${todo(m.todo.caixa, 'Passar para a ' + (S.conf.carro.conta || 'Conta Caixa'), 'reserva do carro')}

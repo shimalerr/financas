@@ -138,7 +138,7 @@ h1,h2,h3{margin:0}
   .tabbar{left:50%;right:auto;transform:translateX(-50%);width:560px;border:1px solid var(--line);border-bottom:0;border-radius:18px 18px 0 0}
   .fab{right:calc(50% - 340px)}
   .page.resumo{max-width:1280px;padding:28px 36px 110px}
-  .desk{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+  .desk{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:16px}
   .desk .k{background:#fff;border:1px solid var(--line);border-radius:16px;padding:18px 20px}
   .desk .k.dark{background:var(--dark);color:#fff;border:0}
   .desk .k .l{font-size:13px;color:var(--muted)} .desk .k.dark .l{color:#A9BDB8}
