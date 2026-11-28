@@ -475,6 +475,11 @@ function lembretes() {
   for (const [yy, mm] of [[y, m], m === 12 ? [y + 1, 1] : [y, m + 1]]) {
     calc(yy, mm).manuais.forEach((x, k) => { if (x.falta > 0.005) out.push({ tipo: 'fixo', data: iso(yy, mm, x.dia), titulo: 'Pagar ' + x.nome, sub: MESES[mm - 1], valor: x.falta, y: yy, m: mm, k }); });
   }
+  // cartões de crédito com saldo negativo = usaste e ainda não pagaste
+  const fim = iso(y, m, daysIn(y, m));
+  for (const c of calc(y, m).contas) {
+    if (/cr[eé]dito/i.test(c.nome) && c.saldo < -0.005) out.push({ tipo: 'cartao', data: fim, titulo: 'Pagar ' + c.nome, sub: 'usaste o cartão', valor: -c.saldo, conta: c.nome });
+  }
   for (const d of dividas(allRecs())) {
     if (!d.prazo || d.falta <= 0.005) continue;
     out.push({ tipo: 'div', data: d.prazo, titulo: d.tipo === 'Eu devo' ? 'Pagar a ' + d.pessoa : d.pessoa + ' tem de te pagar', sub: d.desc, valor: d.falta, receber: d.tipo !== 'Eu devo', pessoa: d.pessoa });
@@ -485,7 +490,7 @@ function lembreteRow(l) {
   const dd = daysUntil(l.data); const p = parseIso(l.data);
   const cls = dd < 0 ? 'late' : dd <= 7 ? 'soon' : '';
   const quando = dd < 0 ? `atrasado ${-dd} dia(s)` : dd === 0 ? 'hoje' : `até dia ${p.d} · faltam ${dd} dia(s)`;
-  const attr = l.tipo === 'fixo' ? `data-fixo="${l.y}-${l.m}-${l.k}"` : `data-pagar="${esc(l.pessoa)}"`;
+  const attr = l.tipo === 'fixo' ? `data-fixo="${l.y}-${l.m}-${l.k}"` : l.tipo === 'cartao' ? `data-cartao="${esc(l.conta)}"` : `data-pagar="${esc(l.pessoa)}"`;
   return `<button class="pl ${cls}" ${attr}><div class="d"><div>${p.d}</div><div>${MES3[p.m - 1]}</div></div>
     <span class="x"><span style="display:block;overflow:hidden;text-overflow:ellipsis">${esc(l.titulo)}</span><span class="sub">${esc(quando)}${l.sub ? ' · ' + esc(l.sub) : ''}</span></span><b class="${l.receber ? 'pos' : ''}">${eur(l.valor)}</b></button>`;
 }
@@ -909,7 +914,7 @@ document.addEventListener('change', (e) => {
   if (t.dataset.f) { F[t.dataset.f] = t.value; if (t.tagName === 'SELECT' && t.dataset.f === 'conta' && S.sheet) render(); }
 });
 document.addEventListener('click', async (e) => {
-  const el = e.target.closest('[data-act],[data-tab],[data-tipo],[data-dtipo],[data-ptipo],[data-squem],[data-cat],[data-day],[data-del],[data-edit],[data-pagar],[data-fixo],[data-pick],[data-open]');
+  const el = e.target.closest('[data-act],[data-tab],[data-tipo],[data-dtipo],[data-ptipo],[data-squem],[data-cat],[data-day],[data-del],[data-edit],[data-pagar],[data-fixo],[data-cartao],[data-pick],[data-open]');
   if (!el) return;
   const d = el.dataset;
   if (d.tab) { S.tab = d.tab; S.sheet = null; render(); window.scrollTo(0, 0); return; }
@@ -919,6 +924,13 @@ document.addEventListener('click', async (e) => {
   if (d.squem) { F.squem = d.squem; render(); return; }
   if (d.cat) { F.cat = d.cat; render(); return; }
   if (d.edit) { openEdit(d.edit); return; }
+  if (d.cartao) { // transferência já preenchida para pagar o cartão
+    const c = calc(now0.getFullYear(), now0.getMonth() + 1).contas.find((x) => x.nome === d.cartao); if (!c) return;
+    const origem = (S.conf.contas.find((x) => x.nome === S.conf.csal && x.nome !== c.nome) || S.conf.contas.find((x) => x.nome !== c.nome) || {}).nome || '';
+    Object.keys(F).forEach((k) => delete F[k]);
+    Object.assign(F, { tipo: 'Transferência', valor: money(Math.max(0, -c.saldo)), cat: c.nome, conta: origem, data: todayIso(), desc: 'Pagamento do cartão', split: false, spessoa: '', squem: 'eu', minha: '' });
+    S.sheet = sheetNovo; render(); return;
+  }
   if (d.fixo) {
     const [fy, fm, fk] = d.fixo.split('-').map(Number); const x = calc(fy, fm).manuais[fk]; if (!x) return;
     const ini = iso(fy, fm, 1); const hoje = todayIso();
