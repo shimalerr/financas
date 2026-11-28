@@ -251,8 +251,9 @@ async function readConf(book) {
     contas: [], vdia: num(C.C28), vfds: num(C.C29), csal: s(C, 'C30'), subDia: num(C.C31), csub: s(C, 'C32'),
     carro: { total: 0, mensal: 0, conta: s(C, 'I19'), inicio: serialToIso(C.I20) || '' }, metaInv: 0, grupos: [],
     cats: { Receita: [], Despesa: [], Investimento: [] }, catGrupo: {}, catCartao: {},
-    fixos: [], dias: {}, etf: { lista: [], ops: [] },
+    fixos: [], dias: {}, etf: { lista: [], ops: [] }, manuais: [],
   };
+  for (let r = 22; r <= 24; r++) if (s(C, 'I' + r)) c.manuais.push(s(C, 'I' + r));
   for (let r = 7; r <= 11; r++) if (s(C, 'B' + r)) c.contas.push({ nome: s(C, 'B' + r), saldo0: num(C['C' + r]), data0: serialToIso(C['D' + r]) || '' });
   for (let r = 7; r <= 16; r++) c.carro.total += num(C['I' + r]);
   c.carro.mensal = r2(c.carro.total / 12);
@@ -265,7 +266,7 @@ async function readConf(book) {
     if (!s(X, 'B' + r) || !num(X['F' + r]) || typeof X['I' + r] !== 'number') continue;
     c.fixos.push({ desc: s(X, 'B' + r), tipo: s(X, 'C' + r), cat: s(X, 'D' + r), conta: s(X, 'E' + r), valor: num(X['F' + r]), varia: num(X['G' + r]),
       dia: Math.min(28, Math.max(1, num(X['H' + r]) || 1)), ini: serialToIso(X['I' + r]), fim: serialToIso(X['J' + r]) || '',
-      w: { Anual: 12, Semestral: 6, Trimestral: 3 }[s(X, 'L' + r)] || 1 });
+      w: { Anual: 12, Semestral: 6, Trimestral: 3 }[s(X, 'L' + r)] || 1, manual: c.manuais.includes(s(X, 'B' + r)) });
   }
   for (let r = 7; r <= 66; r++) {
     const mi = serialToIso(T['B' + r]); if (!mi) continue;
@@ -361,8 +362,10 @@ function calc(Y, M) {
       if ((r.Registo === 'Divida' || r.Registo === 'Partilha') && r.Conta === c.nome) s += r.Tipo === 'Eu devo' ? v : -v;
       if (r.Registo === 'Pagamento' && r.Conta === c.nome) s += r.Tipo === 'Devem-me' ? v : -v;
       if (r.Registo === 'Planeada' && r.Tipo === 'Paga' && r.Conta === c.nome) s -= v;
+      if (r.Registo === 'PagFixo' && r.Conta === c.nome) s -= v;
     }
     for (const f of conf.fixos) {
+      if (f.manual) continue; // pago à mão: só sai quando registas o pagamento
       if (f.conta === c.nome) s += (f.tipo === 'Receita' ? 1 : -1) * fixoDebitado(f, d0);
       if (f.tipo === 'Transferência' && f.cat === c.nome) { const o = conf.contas.find((x) => x.nome === f.conta); s += fixoDebitado(f, o ? o.data0 : ''); }
     }
@@ -409,7 +412,16 @@ function calc(Y, M) {
 
   // já pago até hoje vs. por pagar até ao fim do mês
   const today0 = todayIso();
-  const fixPago = conf.fixos.filter((x) => x.tipo === 'Despesa' && iso(Y, M, x.dia) <= today0).reduce((a, x) => a + fixoAt(x, i), 0);
+  const ym = mS.slice(0, 7);
+  const pagFixoM = sum(recs.filter((r) => r.Registo === 'PagFixo' && inM(r)));
+  const fixAutoPago = conf.fixos.filter((x) => x.tipo === 'Despesa' && !x.manual && iso(Y, M, x.dia) <= today0).reduce((a, x) => a + fixoAt(x, i), 0);
+  const fixPago = fixAutoPago + pagFixoM;
+  const manuais = conf.fixos.filter((x) => x.tipo === 'Despesa' && x.manual && fixoAt(x, i) > 0).map((x) => {
+    const valor = fixoAt(x, i);
+    const pago = sum(recs.filter((r) => r.Registo === 'PagFixo' && r.Divida === ym && r.Descricao === x.desc));
+    return { nome: x.desc, cat: x.cat, conta: x.conta, dia: x.dia, valor, pago, falta: Math.max(0, r2(valor - pago)), y: Y, m: M };
+  });
+  const manVal = manuais.reduce((a, x) => a + x.valor, 0), manFalta = Math.max(0, manVal - manuais.reduce((a, x) => a + x.pago, 0));
   const card = { rec: f.receitas, desp: despMov + fixPago + sum(planM.filter(is('Planeada', 'Paga'))) + pagM('Eu devo'), inv: invMov + fxInv, fixPago };
   card.taxa = card.rec ? (card.rec - card.desp) / card.rec : null;
   card.saldo = contas.reduce((a, c) => a + c.saldo, 0);
@@ -424,20 +436,14 @@ function calc(Y, M) {
 
   // a pôr de parte
   const paraCaixa = sum(movM.filter((r) => r.Tipo === 'Transferência' && r.Categoria === caixa)) + fixSum('Transferência', i, (x) => x.cat === caixa);
-  // fixos debitados da Conta Caixa (ex.: prestação do carro): têm de lá ter dinheiro antes do débito.
-  // As transferências para a Conta Caixa cobrem primeiro estes fixos; o resto conta para a reserva do carro.
-  const fixCaixa = conf.fixos.filter((x) => x.tipo === 'Despesa' && caixa && x.conta === caixa && fixoAt(x, i) > 0);
-  const obrig = fixCaixa.reduce((a, x) => a + fixoAt(x, i), 0);
-  const transf = { valor: obrig, dia: fixCaixa.length ? Math.min(...fixCaixa.map((x) => x.dia)) : 0, pago: Math.min(paraCaixa, obrig),
-    falta: Math.max(0, obrig - paraCaixa), itens: fixCaixa.map((x) => x.desc), conta: caixa };
-  const reservaFeita = Math.max(0, paraCaixa - obrig);
+  const reservaFeita = paraCaixa;
   const invFeito = card.inv;
   const todo = {
     inv: { obj: conf.metaInv, feito: invFeito, falta: Math.max(0, conf.metaInv - invFeito) },
     caixa: { obj: carroM, feito: reservaFeita, falta: Math.max(0, carroM - reservaFeita) },
   };
   const depoisEtf = f.sobra - Math.max(conf.metaInv, invFeito);
-  const porPagarMes = { fixos: fxDesp - fixPago, plan: sum(planM.filter(is('Planeada', 'Por pagar'))), div: proj('Eu devo'), carro: Math.max(0, carroM - reservaFeita) };
+  const porPagarMes = { fixos: fxDesp - manVal - fixAutoPago + manFalta, plan: sum(planM.filter(is('Planeada', 'Por pagar'))), div: proj('Eu devo'), carro: Math.max(0, carroM - reservaFeita) };
   porPagarMes.total = porPagarMes.fixos + porPagarMes.plan + porPagarMes.div + porPagarMes.carro;
 
   // planeadas por pagar (todas, por data)
@@ -458,7 +464,7 @@ function calc(Y, M) {
   etf.ganho = etf.valor - etf.custo; etf.rent = etf.custo > 0 ? etf.ganho / etf.custo : null;
 
   const divTot = { devo: divs.filter((d) => d.tipo === 'Eu devo').reduce((a, d) => a + d.falta, 0), devem: divs.filter((d) => d.tipo === 'Devem-me').reduce((a, d) => a + d.falta, 0) };
-  return { Y, M, contas, f, card, grupos, todo, transf, depoisEtf, porPagar, porPagarMes, etf, divs, divTot, pessoas: porPessoa(divs), today, trab: prev };
+  return { Y, M, contas, f, card, grupos, todo, manuais, depoisEtf, porPagar, porPagarMes, etf, divs, divTot, pessoas: porPessoa(divs), today, trab: prev };
 }
 
 // coisas a pagar com data: transferências para a Conta Caixa (este mês e o próximo) e dívidas com prazo
@@ -466,8 +472,7 @@ function lembretes() {
   const t = new Date(); const y = t.getFullYear(), m = t.getMonth() + 1;
   const out = [];
   for (const [yy, mm] of [[y, m], m === 12 ? [y + 1, 1] : [y, m + 1]]) {
-    const tr = calc(yy, mm).transf;
-    if (tr.valor > 0 && tr.falta > 0.005) out.push({ tipo: 'transf', data: iso(yy, mm, tr.dia), titulo: 'Passar para a ' + tr.conta, sub: tr.itens.join(', ') + ' · ' + MESES[mm - 1], valor: tr.falta, y: yy, m: mm });
+    calc(yy, mm).manuais.forEach((x, k) => { if (x.falta > 0.005) out.push({ tipo: 'fixo', data: iso(yy, mm, x.dia), titulo: 'Pagar ' + x.nome, sub: MESES[mm - 1], valor: x.falta, y: yy, m: mm, k }); });
   }
   for (const d of dividas(allRecs())) {
     if (!d.prazo || d.falta <= 0.005) continue;
@@ -479,7 +484,7 @@ function lembreteRow(l) {
   const dd = daysUntil(l.data); const p = parseIso(l.data);
   const cls = dd < 0 ? 'late' : dd <= 7 ? 'soon' : '';
   const quando = dd < 0 ? `atrasado ${-dd} dia(s)` : dd === 0 ? 'hoje' : `até dia ${p.d} · faltam ${dd} dia(s)`;
-  const attr = l.tipo === 'transf' ? `data-transf="${l.y}-${l.m}"` : `data-pagar="${esc(l.pessoa)}"`;
+  const attr = l.tipo === 'fixo' ? `data-fixo="${l.y}-${l.m}-${l.k}"` : `data-pagar="${esc(l.pessoa)}"`;
   return `<button class="pl ${cls}" ${attr}><div class="d"><div>${p.d}</div><div>${MES3[p.m - 1]}</div></div>
     <span class="x"><span style="display:block;overflow:hidden;text-overflow:ellipsis">${esc(l.titulo)}</span><span class="sub">${esc(quando)}${l.sub ? ' · ' + esc(l.sub) : ''}</span></span><b class="${l.receber ? 'pos' : ''}">${eur(l.valor)}</b></button>`;
 }
@@ -607,6 +612,7 @@ function recTitle(r) {
   if (r.Registo === 'Pagamento') return (r.Tipo === 'Eu devo' ? 'Paguei a ' : 'Recebi de ') + (r.Categoria || r.Descricao || '');
   if (r.Registo === 'Divida') return (r.Tipo === 'Eu devo' ? 'Devo a ' : 'Deve-me: ') + (r.Categoria || '') + (r.Descricao ? ' · ' + r.Descricao : '');
   if (r.Registo === 'Partilha') return (r.Tipo === 'Eu devo' ? 'Devo a ' : 'Deve-me: ') + (r.Categoria || '') + ' · parte de ' + (r.Descricao || 'despesa');
+  if (r.Registo === 'PagFixo') return 'Pago · ' + r.Descricao + (isIso(r.Divida + '-01') ? ' (' + MESES[parseIso(r.Divida + '-01').m - 1] + ')' : '');
   if (r.Registo === 'Dia') return 'Dia trabalhado';
   if (r.Registo === 'Salario') return 'Salário recebido · ' + MESES[parseIso(r.Data).m - 1];
   return r.Registo;
@@ -621,6 +627,7 @@ function viewRegistos() {
     if (r.Registo === 'Movimento') cls = r.Tipo === 'Receita' ? 'pos' : r.Tipo === 'Despesa' ? 'neg' : 'inv';
     if (r.Registo === 'Divida' || r.Registo === 'Partilha') cls = r.Tipo === 'Eu devo' ? 'neg' : 'warn';
     if (r.Registo === 'Planeada') cls = r.Tipo === 'Paga' ? 'neg' : 'muted';
+    if (r.Registo === 'PagFixo') cls = 'neg';
     const det = r.Registo === 'Movimento' ? r.Tipo + (r.Conta ? ' · ' + r.Conta : '') : r.Registo === 'Planeada' ? r.Tipo
       : r.Registo === 'Divida' && isIso(r.Divida) ? 'prazo ' + fmtDate(r.Divida) + (r.Conta ? ' · ' + r.Conta : '') : r.Conta || '';
     return `<div class="row"><button class="rowbtn" data-edit="${esc(r.ID)}"><div style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(recTitle(r))}</div>
@@ -708,16 +715,16 @@ function viewDividas() {
   </main>`;
 }
 
-function mensal() { // transferências que se repetem todos os meses (fixos debitados da Conta Caixa)
+function mensal() { // fixos pagos à mão (ex.: prestação do carro): todos os meses tens de registar o pagamento
   const t = new Date(); const y = t.getFullYear(), mm = t.getMonth() + 1;
-  const meses = [[y, mm], mm === 12 ? [y + 1, 1] : [y, mm + 1]].map(([a, b]) => ({ y: a, m: b, tr: calc(a, b).transf })).filter((x) => x.tr.valor > 0);
-  if (!meses.length) return '';
-  return `<section class="card"><h2>Todos os meses</h2>${meses.map(({ y: a, m: b, tr }) => {
-    const feito = tr.falta <= 0.005;
-    return `<div class="row"><div><div style="font-weight:600">${esc(tr.itens.join(', '))} · ${MESES[b - 1]}</div>
-      <div class="sub">Passar ${eur(tr.valor)} para a ${esc(tr.conta)} até dia ${tr.dia}${tr.pago > 0.005 && !feito ? ` · já passaste ${eur(tr.pago)}` : ''}</div></div>
-      ${feito ? '<b class="pos">Feito ✓</b>' : `<button class="btn small" data-transf="${a}-${b}">Passar ${eur(tr.falta)}</button>`}</div>`;
-  }).join('')}<p class="sub" style="margin:8px 0 0">Já conta como fixo no «O que me sobra»; aqui é só para não te esqueceres de pôr o dinheiro na conta.</p></section>`;
+  const itens = [[y, mm], mm === 12 ? [y + 1, 1] : [y, mm + 1]].flatMap(([a, b]) => calc(a, b).manuais.map((x, k) => Object.assign({ k }, x)));
+  if (!itens.length) return '';
+  return `<section class="card"><h2>Todos os meses</h2>${itens.map((x) => {
+    const feito = x.falta <= 0.005;
+    return `<div class="row"><div><div style="font-weight:600">${esc(x.nome)} · ${MESES[x.m - 1]}</div>
+      <div class="sub">${eur(x.valor)} até dia ${x.dia}${x.pago > 0.005 && !feito ? ` · já pagaste ${eur(x.pago)}` : ''}</div></div>
+      ${feito ? '<b class="pos">Pago ✓</b>' : `<button class="btn small" data-fixo="${x.y}-${x.m}-${x.k}">Pagar ${eur(x.falta)}</button>`}</div>`;
+  }).join('')}<p class="sub" style="margin:8px 0 0">Já conta como fixo no «O que me sobra». O dinheiro só sai da conta quando registas o pagamento.</p></section>`;
 }
 
 /* ------------------------------------------------------------------ folhas */
@@ -837,15 +844,14 @@ function sheetEditPag() {
     <button class="btn" data-act="guardarEditPag">Guardar</button>`, F.editId);
 }
 
-function sheetTransf() {
-  return sheetWrap('Passar para a ' + F.para, `
+function sheetPagFixo() {
+  return sheetWrap('Pagar ' + F.nome, `
     <p class="sub" style="margin:0">${esc(F.titulo)}</p>
     <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">
       <label class="field">Valor<input inputmode="decimal" data-f="valor" value="${esc(F.valor)}"></label>
-      <label class="field">Da conta<select data-f="conta">${S.conf.contas.filter((c) => c.nome !== F.para).map((c) => `<option ${c.nome === F.conta ? 'selected' : ''}>${esc(c.nome)}</option>`).join('')}</select></label></div>
+      <label class="field">Da conta<select data-f="conta">${contaOpts(F.conta)}</select></label></div>
     <label class="field">Data<input type="date" data-f="data" value="${esc(F.data)}"></label>
-    <p class="sub" style="margin:0">Fica registado como transferência. Conta para o mês da data que escolheres.</p>
-    <button class="btn" data-act="guardarTransf">Registar transferência</button>`);
+    <button class="btn" data-act="guardarPagFixo">Registar pagamento</button>`);
 }
 function sheetSettings() {
   const c = cfg();
@@ -879,7 +885,7 @@ function openEdit(id) {
     if (r.Registo === 'Partilha') { const mv = recs.find((x) => x.Registo === 'Movimento' && x.Divida === r.ID); if (mv) return openEdit(mv.ID); }
     Object.assign(F, base, { dreg: r.Registo, dtipo: r.Tipo, pessoa: r.Categoria, pconta: r.Conta, prazo: r.Registo === 'Divida' && isIso(r.Divida) ? r.Divida : '' });
     S.sheet = sheetNovaDiv;
-  } else if (r.Registo === 'Pagamento') {
+  } else if (r.Registo === 'Pagamento' || r.Registo === 'PagFixo') {
     Object.assign(F, base, { pconta: r.Conta, titulo: recTitle(r) });
     S.sheet = sheetEditPag;
   } else { toast('Este registo só se pode apagar.'); return; }
@@ -902,7 +908,7 @@ document.addEventListener('change', (e) => {
   if (t.dataset.f) { F[t.dataset.f] = t.value; if (t.tagName === 'SELECT' && t.dataset.f === 'conta' && S.sheet) render(); }
 });
 document.addEventListener('click', async (e) => {
-  const el = e.target.closest('[data-act],[data-tab],[data-tipo],[data-dtipo],[data-ptipo],[data-squem],[data-cat],[data-day],[data-del],[data-edit],[data-pagar],[data-transf],[data-pick],[data-open]');
+  const el = e.target.closest('[data-act],[data-tab],[data-tipo],[data-dtipo],[data-ptipo],[data-squem],[data-cat],[data-day],[data-del],[data-edit],[data-pagar],[data-fixo],[data-pick],[data-open]');
   if (!el) return;
   const d = el.dataset;
   if (d.tab) { S.tab = d.tab; S.sheet = null; render(); window.scrollTo(0, 0); return; }
@@ -912,13 +918,13 @@ document.addEventListener('click', async (e) => {
   if (d.squem) { F.squem = d.squem; render(); return; }
   if (d.cat) { F.cat = d.cat; render(); return; }
   if (d.edit) { openEdit(d.edit); return; }
-  if (d.transf) {
-    const [ty, tm] = d.transf.split('-').map(Number); const tr = calc(ty, tm).transf;
-    const ini = iso(ty, tm, 1); const hoje = todayIso();
-    const origem = S.conf.contas.find((c) => c.nome === S.conf.csal && c.nome !== tr.conta) || S.conf.contas.find((c) => c.nome !== tr.conta) || {};
+  if (d.fixo) {
+    const [fy, fm, fk] = d.fixo.split('-').map(Number); const x = calc(fy, fm).manuais[fk]; if (!x) return;
+    const ini = iso(fy, fm, 1); const hoje = todayIso();
     Object.keys(F).forEach((k) => delete F[k]);
-    Object.assign(F, { para: tr.conta, valor: money(tr.falta), conta: origem.nome || '', data: hoje >= ini ? hoje : ini, titulo: `${tr.itens.join(', ')} · ${MESES[tm - 1]} (débito a dia ${tr.dia})` });
-    S.sheet = sheetTransf; render(); return;
+    Object.assign(F, { nome: x.nome, cat: x.cat, ym: ini.slice(0, 7), valor: money(x.falta), conta: x.conta || S.conf.csal || (S.conf.contas[0] || {}).nome || '',
+      data: hoje >= ini ? hoje : ini, titulo: `${MESES[fm - 1]} · ${eur(x.valor)} até dia ${x.dia}` });
+    S.sheet = sheetPagFixo; render(); return;
   }
   if (d.pagar) { Object.keys(F).forEach((k) => delete F[k]); Object.assign(F, { ppessoa: d.pagar, ptipo: '', valor: '', pconta: (S.conf.contas[0] || {}).nome || '', data: todayIso() }); S.sheet = sheetPagar; render(); return; }
   if (d.del) {
@@ -950,11 +956,10 @@ document.addEventListener('click', async (e) => {
     case 'guardarMov': await saveMov(el); break;
     case 'guardarPag': await savePag(el); break;
     case 'guardarEditPag': await saveEditPag(el); break;
-    case 'guardarTransf': {
+    case 'guardarPagFixo': {
       const v = parseMoney(F.valor);
       if (!(v > 0)) { toast('Escreve um valor maior que zero.'); return; }
-      if (!F.conta) { toast('Escolhe a conta de onde sai.'); return; }
-      await run(el, () => commit([{ op: 'add', rec: newRec({ Registo: 'Movimento', Data: isIso(F.data) ? F.data : todayIso(), Descricao: F.titulo, Tipo: 'Transferência', Categoria: F.para, Conta: F.conta, Valor: v }) }]));
+      await run(el, () => commit([{ op: 'add', rec: newRec({ Registo: 'PagFixo', Data: isIso(F.data) ? F.data : todayIso(), Descricao: F.nome, Tipo: 'Pago', Categoria: F.cat, Conta: F.conta, Valor: v, Divida: F.ym }) }]));
       break;
     }
     case 'resAnt': case 'resSeg': { let m = S.mes.m + (d.act === 'resAnt' ? -1 : 1), y = S.mes.y; if (m < 1) { m = 12; y--; } if (m > 12) { m = 1; y++; } S.mes = { y, m }; render(); break; }
