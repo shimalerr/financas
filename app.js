@@ -14,6 +14,7 @@ const CSV_HEAD = ['ID', 'Registado', 'Registo', 'Data', 'Descricao', 'Tipo', 'Ca
 const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 const MES3 = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 const GROUP_COLORS = ['#1F6F66', '#E0A34A', '#6C8FD1', '#E76F51', '#8E7CC3', '#2A9D8F', '#F4A261', '#A3B18A', '#B9C3BF', '#C0392B', '#7F8C8D', '#34495E'];
+const CONF_V = 3; // muda quando a app passa a ler coisas novas do Excel
 const SHEETS = { cfg: 'Configuração', cat: 'Categorias', fix: 'Fixos', dias: 'Dias de Trabalho', inv: 'Investimentos' };
 
 const LS = {
@@ -237,10 +238,10 @@ async function excelLoad(force) {
   const r = await graph(`/me/drive/items/${cfg().excelId}`);
   if (!r.ok) throw new Error('Não encontrei o Excel no OneDrive (' + r.status + ')');
   const meta = await r.json();
-  if (!force && S.conf && S.conf.eTag === meta.eTag) return { meta, conf: S.conf };
+  if (!force && S.conf && S.conf.eTag === meta.eTag && S.conf.v === CONF_V) return { meta, conf: S.conf };
   const buf = await (await fetch(meta['@microsoft.graph.downloadUrl'], { cache: 'no-store' })).arrayBuffer();
   const conf = await readConf(await XlsxLite.open(buf));
-  conf.eTag = meta.eTag; conf.savedAt = meta.lastModifiedDateTime;
+  conf.eTag = meta.eTag; conf.savedAt = meta.lastModifiedDateTime; conf.v = CONF_V;
   return { meta, conf };
 }
 async function readConf(book) {
