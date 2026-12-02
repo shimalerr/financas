@@ -311,7 +311,7 @@ function diasMes(key, recs) { // dias de trabalho de um mês (Excel + app)
   const vd = xl.vdia != null ? xl.vdia : conf.vdia; const vf = xl.vfds != null ? xl.vfds : conf.vfds;
   const salRec = recs.find((r) => r.Registo === 'Salario' && String(r.Data).startsWith(key));
   const nextIdx = idxOf(y, m) + 1; const payday = idxStart(nextIdx);
-  return { key, y, m, xlSet, phone, uteis, fds, vd, vf, sal: uteis * vd + fds * vf, sub: (uteis + fds) * conf.subDia, payday, salRec, recebido: payday <= todayIso() || !!salRec };
+  return { key, y, m, xlSet, phone, uteis, fds, vd, vf, sal: uteis * vd + fds * vf, sub: (uteis + fds) * conf.subDia, payday, salRec, recebido: !!salRec }; // só entra no saldo quando marcas «Salário já entrou na conta»
 }
 function diasKeys(recs) {
   const ks = new Set(Object.keys(S.conf.dias));
@@ -683,12 +683,12 @@ function viewDias() {
       <div class="row"><span>Dias úteis</span><span><b>${st.uteis}</b> × ${eur(st.vd)}</span></div>
       <div class="row"><span>Fim de semana</span><span><b>${st.fds}</b> × ${eur(st.vf)}</span></div>
       <div class="row"><span style="font-weight:600">Salário destes dias</span><b class="num pos" style="font-size:24px">${eur(st.sal)}</b></div>
-      <p class="sub" style="margin:8px 0 0">Entra no saldo a ${esc(fmtDate(st.payday))}${st.payday <= todayIso() ? ' (já entrou)' : ''}. Conta no «O que me sobra» de ${MESES[parseIso(st.payday).m - 1]}.</p>
+      <p class="sub" style="margin:8px 0 0">${rec ? 'Já está no saldo.' : 'Só entra no saldo quando marcares abaixo (pagamento previsto a ' + esc(fmtDate(st.payday)) + ').'} Conta no «O que me sobra» de ${MESES[parseIso(st.payday).m - 1]}.</p>
     </section>
     <button class="check ${rec ? 'on' : ''}" data-act="recebido" aria-pressed="${rec}">
       <span class="box">${rec ? ICON.tick : ''}</span>
       <span style="flex-grow:1"><span style="display:block;font-weight:700;font-size:15px">Salário já entrou na conta</span>
-      <span class="sub" style="display:block">${rec ? 'Somado ao saldo da ' + esc(S.conf.csal) : 'Marca se entrar antes de ' + esc(fmtDate(st.payday))}</span></span></button>
+      <span class="sub" style="display:block">${rec ? 'Somado ao saldo da ' + esc(S.conf.csal) : 'Marca quando o salário de ' + MESES[m - 1] + ' entrar na conta'}</span></span></button>
   </main>`;
 }
 
