@@ -161,3 +161,6 @@ h1,h2,h3{margin:0}
 .kpi.dark{background:var(--dark);color:#fff;grid-column:1/-1;order:-1;border-top-color:var(--teal)}
 .kpi.dark .l,.kpi.dark .s{color:#A9BDB8} .kpi.dark .v{font-size:34px}
 @media (min-width: 900px){ .kpis{grid-template-columns:repeat(6,minmax(0,1fr));gap:14px} .kpi{border:1px solid var(--line);border-top:3px solid var(--c)} .kpi.dark{grid-column:auto;order:0;border-color:var(--dark)} .kpi.dark .v{font-size:24px} }
+/* botão + dentro da barra de baixo */
+.tabbar button.tabplus{justify-content:center}
+.tabbar .tabplus span{width:48px;height:48px;border-radius:24px;background:var(--teal);display:flex;align-items:center;justify-content:center;box-shadow:0 4px 12px rgba(20,32,31,.22)}

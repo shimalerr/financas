@@ -325,7 +325,8 @@ function dividas(recs) {
   return recs.filter((r) => r.Registo === 'Divida' || r.Registo === 'Partilha').map((r) => {
     const pago = r2(pagos[r.ID] || 0);
     return { id: r.ID, rec: r, pessoa: String(r.Categoria || '').trim(), desc: r.Descricao || '', tipo: r.Tipo, valor: num(r.Valor), pago,
-      falta: Math.max(0, r2(num(r.Valor) - pago)), prazo: r.Registo === 'Divida' && isIso(r.Divida) ? r.Divida : '', data: r.Data, partilha: r.Registo === 'Partilha', conta: r.Conta };
+      falta: Math.max(0, r2(num(r.Valor) - pago)), prazo: r.Registo === 'Divida' && isIso(r.Divida) ? r.Divida : '', data: r.Data, partilha: r.Registo === 'Partilha', conta: r.Conta,
+      cat: r.Registo === 'Divida' && S.conf && S.conf.cats.Despesa.includes(r.Nota) ? r.Nota : '' };
   });
 }
 function porPessoa(divs) {
@@ -539,8 +540,7 @@ function render() {
 }
 function tabbar() {
   const t = (id, label, ic) => `<button class="${S.tab === id ? 'on' : ''}" data-tab="${id}" aria-current="${S.tab === id ? 'page' : 'false'}">${ic}${label}</button>`;
-  return `<button class="fab" data-act="novo" aria-label="Novo movimento">${ICON.plus}</button>
-  <nav class="tabbar" aria-label="Separadores">${t('resumo', 'Resumo', ICON.grid)}${t('registos', 'Registos', ICON.list)}${t('dividas', 'Dívidas', ICON.swap)}${t('dias', 'Dias', ICON.check)}</nav>`;
+  return `<nav class="tabbar" aria-label="Separadores">${t('resumo', 'Resumo', ICON.grid)}${t('registos', 'Registos', ICON.list)}<button class="tabplus" data-act="novo" aria-label="Novo movimento"><span>${ICON.plus}</span></button>${t('dividas', 'Dívidas', ICON.swap)}${t('dias', 'Dias', ICON.check)}</nav>`;
 }
 function statusBanner() {
   let h = '';
@@ -718,7 +718,7 @@ function viewDividas() {
     if (it.k === 'div') {
       const d = it.d; const devo = d.tipo === 'Eu devo';
       return linha(`data-edit="${esc(d.id)}"`, esc(d.pessoa) + (d.desc ? ' · ' + esc(d.desc) : ''),
-        `${devo ? 'Eu devo' : 'Deve-me'}${d.partilha ? ' · despesa dividida' : ''} · ${prazoTxt(d.prazo)}`, d.falta, devo ? 'var(--red-d)' : '#8A520F',
+        `${devo ? 'Eu devo' : 'Deve-me'}${d.cat ? ' · ' + esc(d.cat) : ''}${d.partilha ? ' · despesa dividida' : ''} · ${prazoTxt(d.prazo)}`, d.falta, devo ? 'var(--red-d)' : '#8A520F',
         `<button class="btn small" data-pdiv="${esc(d.id)}">${devo ? 'Pagar' : 'Receber'}</button>`, prog(d.pago, d.valor, devo ? '#C2554A' : '#E0A34A'));
     }
     if (it.k === 'plan') {
@@ -840,7 +840,8 @@ function sheetNovaDiv() {
     <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">
       <label class="field">Data<input type="date" data-f="data" value="${esc(F.data)}"></label>
       <label class="field">Prazo (opcional)<input type="date" data-f="prazo" value="${esc(F.prazo)}"></label></div>
-    <p class="sub" style="margin:0">Conta: só se o dinheiro ${F.dtipo === 'Eu devo' ? 'entrou nela (alguém te emprestou)' : 'saiu dela (emprestaste)'}; se alguém pagou por ti, deixa «Nenhuma». Prazo: a parte que faltar entra no «O que me sobra» desse mês.</p>`}
+    ${F.dtipo === 'Eu devo' ? `<label class="field">Categoria<select data-f="dcat"><option value="">Sem categoria</option>${S.conf.cats.Despesa.map((c) => `<option ${c === F.dcat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>` : ''}
+    <p class="sub" style="margin:0">Conta: só se o dinheiro ${F.dtipo === 'Eu devo' ? 'entrou nela (alguém te emprestou)' : 'saiu dela (emprestaste)'}; se alguém pagou por ti, deixa «Nenhuma». Prazo: a parte que faltar entra no «O que me sobra» desse mês.${F.dtipo === 'Eu devo' ? ' Categoria: quando pagares, conta como despesa dela.' : ''}</p>`}
     <button class="btn" data-act="guardarDiv">Guardar</button>`, F.editId && !part ? F.editId : null);
 }
 
@@ -938,7 +939,8 @@ function openEdit(id) {
     S.sheet = sheetPlan;
   } else if (r.Registo === 'Divida' || r.Registo === 'Partilha') {
     if (r.Registo === 'Partilha') { const mv = recs.find((x) => x.Registo === 'Movimento' && x.Divida === r.ID); if (mv) return openEdit(mv.ID); }
-    Object.assign(F, base, { dreg: r.Registo, dtipo: r.Tipo, pessoa: r.Categoria, pconta: r.Conta, prazo: r.Registo === 'Divida' && isIso(r.Divida) ? r.Divida : '' });
+    Object.assign(F, base, { dreg: r.Registo, dtipo: r.Tipo, pessoa: r.Categoria, pconta: r.Conta, prazo: r.Registo === 'Divida' && isIso(r.Divida) ? r.Divida : '',
+      dcat: S.conf.cats.Despesa.includes(r.Nota) ? r.Nota : '' });
     S.sheet = sheetNovaDiv;
   } else if (r.Registo === 'Pagamento' || r.Registo === 'PagFixo') {
     Object.assign(F, base, { pconta: r.Conta, titulo: recTitle(r) });
@@ -991,7 +993,7 @@ document.addEventListener('click', async (e) => {
   if (d.pdiv) {
     const dv = dividas(allRecs()).find((x) => x.id === d.pdiv); if (!dv) return;
     Object.keys(F).forEach((k) => delete F[k]);
-    Object.assign(F, { pdiv: dv.id, valor: money(dv.falta), pconta: dv.conta || S.conf.csal || (S.conf.contas[0] || {}).nome || '', data: todayIso(), pcat: '' });
+    Object.assign(F, { pdiv: dv.id, valor: money(dv.falta), pconta: dv.conta || S.conf.csal || (S.conf.contas[0] || {}).nome || '', data: todayIso(), pcat: dv.cat || '' });
     S.sheet = sheetPagarDiv; render(); return;
   }
   if (d.pplan) {
@@ -1024,7 +1026,7 @@ document.addEventListener('click', async (e) => {
     case 'planAbertas': S.planVer = 'abertas'; render(); break;
     case 'planPagas': S.planVer = 'pagas'; render(); break;
     case 'settings': S.sheet = sheetSettings; render(); break;
-    case 'novaDiv': Object.keys(F).forEach((k) => delete F[k]); Object.assign(F, { dreg: 'Divida', dtipo: 'Eu devo', pessoa: '', desc: '', valor: '', pconta: '', data: todayIso(), prazo: '', cat: S.conf.cats.Despesa[0] || '', conta: contaDef }); S.sheet = sheetNovaDiv; render(); break;
+    case 'novaDiv': Object.keys(F).forEach((k) => delete F[k]); Object.assign(F, { dreg: 'Divida', dtipo: 'Eu devo', dcat: '', pessoa: '', desc: '', valor: '', pconta: '', data: todayIso(), prazo: '', cat: S.conf.cats.Despesa[0] || '', conta: contaDef }); S.sheet = sheetNovaDiv; render(); break;
     case 'guardarDiv': if (!F.editId && F.dtipo === 'Planeada') { F.ptipo = 'Por pagar'; await savePlan(el); } else await saveDiv(el); break;
     case 'guardarPagDiv': await savePagDiv(el); break;
     case 'guardarPagPlan': {
@@ -1113,7 +1115,10 @@ async function saveDiv(btn) {
   if (F.dreg === 'Partilha') { await run(btn, () => commit([{ op: 'upd', id: F.editId, patch: { Categoria: p, Descricao: String(F.desc || '').trim() } }])); return; }
   const v = parseMoney(F.valor);
   if (!(v > 0)) { toast('Escreve um valor maior que zero.'); return; }
-  const rec = { Registo: 'Divida', Data: isIso(F.data) ? F.data : todayIso(), Categoria: p, Descricao: String(F.desc || '').trim(), Tipo: F.dtipo, Conta: F.pconta, Valor: v, Divida: isIso(F.prazo) ? F.prazo : '' };
+  const old = F.editId ? allRecs().find((x) => x.ID === F.editId) : null;
+  const notaVelha = old && old.Nota && !S.conf.cats.Despesa.includes(old.Nota) ? old.Nota : ''; // nota escrita à mão: não se perde
+  const cat = F.dtipo === 'Eu devo' && S.conf.cats.Despesa.includes(F.dcat) ? F.dcat : '';
+  const rec = { Registo: 'Divida', Data: isIso(F.data) ? F.data : todayIso(), Categoria: p, Descricao: String(F.desc || '').trim(), Tipo: F.dtipo, Conta: F.pconta, Valor: v, Divida: isIso(F.prazo) ? F.prazo : '', Nota: cat || notaVelha };
   await run(btn, () => commit([F.editId ? { op: 'upd', id: F.editId, patch: rec } : { op: 'add', rec: newRec(rec) }]));
 }
 async function savePag(btn) {
