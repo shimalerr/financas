@@ -13,7 +13,7 @@ const CSV_BACKUP = 'Financas_iPhone_backup.csv';
 const CSV_HEAD = ['ID', 'Registado', 'Registo', 'Data', 'Descricao', 'Tipo', 'Categoria', 'Conta', 'Valor', 'Divida', 'Nota'];
 const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 const MES3 = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
-const GROUP_COLORS = ['#1F6F66', '#E0A34A', '#6C8FD1', '#E76F51', '#8E7CC3', '#2A9D8F', '#F4A261', '#A3B18A', '#B9C3BF', '#C0392B', '#7F8C8D', '#34495E'];
+const GROUP_COLORS = ['#5EF0C8', '#8B7CFF', '#FFB45E', '#FF7A6B', '#5EB8FF', '#F78FD0', '#C3E86B', '#4FD1E8', '#B9C3BF', '#FF9C5E', '#9AA7B8', '#6F86FF'];
 const CONF_V = 3; // muda quando a app passa a ler coisas novas do Excel
 const SHEETS = { cfg: 'Configuração', cat: 'Categorias', fix: 'Fixos', dias: 'Dias de Trabalho', inv: 'Investimentos' };
 
@@ -65,7 +65,7 @@ function uid() { return 'i' + Date.now().toString(36) + Math.random().toString(3
 const pkey = (s) => String(s || '').trim().toLocaleLowerCase('pt-PT');
 function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2600); }
 const ICON = {
-  plus: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+  plus: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
   grid: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>',
   list: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>',
   cal: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
@@ -75,7 +75,7 @@ const ICON = {
   sync: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12a9 9 0 01-15.5 6.2L3 16"/><path d="M3 12a9 9 0 0115.5-6.2L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/></svg>',
   left: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>',
   right: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>',
-  tick: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>',
+  tick: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>',
   warn: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="flex-shrink:0"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9L1.8 18a2 2 0 001.7 3h17a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z"/></svg>',
   chart: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg>',
   ext: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 3h7v7"/><path d="M10 14L21 3"/><path d="M21 14v5a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h5"/></svg>',
@@ -536,6 +536,8 @@ function render() {
   const views = { resumo: viewResumo, registos: viewRegistos, planeadas: viewPlaneadas, dividas: viewDividas, dias: viewDias };
   const y = window.scrollY;
   $app().innerHTML = views[S.tab]() + tabbar() + (S.sheet ? S.sheet() : '');
+  if (S.sheet && S.sheet !== render.lastSheet) document.querySelectorAll('.sheet,.sheet-bg').forEach((e) => e.classList.add('anim')); // só anima ao abrir
+  render.lastSheet = S.sheet;
   if (S.sheet) window.scrollTo(0, y);
 }
 function tabbar() {
@@ -588,7 +590,7 @@ function viewResumo() {
     ${statusBanner()}
     <section class="kpis" aria-label="Contas e o que sobra">
       ${m.contas.map((c) => kpi(c.nome, `<span class="${c.saldo < 0 ? 'neg' : ''}">${eur(c.saldo)}</span>`, 'saldo hoje', c.saldo < 0 ? 'var(--red)' : 'var(--ink)')).join('')}
-      ${kpi('O que me sobra', eur(f.sobra), `Depois dos ETFs (${eur(Math.max(S.conf.metaInv, m.card.inv))}): ${eur(m.depoisEtf)}`, 'var(--teal)', 'dark')}
+      ${kpi('O que me sobra', `<span class="${f.sobra < 0 ? 'neg' : ''}">${eur(f.sobra)}</span>`, `Depois dos ETFs (${eur(Math.max(S.conf.metaInv, m.card.inv))}): ${eur(m.depoisEtf)}`, 'var(--teal)', 'dark')}
     </section>
     <div class="cols"><div>
       <section class="card"><h2>Lembretes de ${MESES[S.mes.m - 1]}</h2>
@@ -663,7 +665,7 @@ function viewPlaneadas() {
   const lista = S.planVer === 'pagas' ? pagas : abertas;
   return `<main class="page"><div class="top"><div><div class="sub">Despesas futuras e pontuais</div><h1>Planeadas</h1></div>${syncBtn()}</div>
     ${statusBanner()}
-    <div style="background:var(--amber-l);border-radius:16px;padding:14px"><div class="sub" style="color:#8A520F">Por pagar</div><div class="num" style="font-weight:700;font-size:24px;color:#8A520F">${eur(total)}</div><div class="sub" style="color:#8A520F">${abertas.length} planeada(s)</div></div>
+    <div style="background:var(--amber-l);border-radius:16px;padding:14px"><div class="sub" style="color:var(--amber-d)">Por pagar</div><div class="num" style="font-weight:700;font-size:24px;color:var(--amber-d)">${eur(total)}</div><div class="sub" style="color:var(--amber-d)">${abertas.length} planeada(s)</div></div>
     <div class="seg" style="grid-template-columns:repeat(2,minmax(0,1fr))"><button class="${S.planVer !== 'pagas' ? 'on' : ''}" data-act="planAbertas">Por pagar</button><button class="${S.planVer === 'pagas' ? 'on' : ''}" data-act="planPagas">Pagas</button></div>
     <section class="card">${lista.length ? lista.map(planRow).join('') : `<p class="muted" style="margin:0;font-size:14px">${S.planVer === 'pagas' ? 'Ainda nenhuma paga.' : 'Nada por pagar.'}</p>`}</section>
     <button class="btn" data-act="novaPlan">Nova planeada</button></main>`;
@@ -686,7 +688,7 @@ function viewDias() {
     <div class="top"><div><div class="sub">Toca nos dias em que trabalhaste</div><h1>${MESES[m - 1]}${y !== nw.getFullYear() ? ' ' + y : ''}</h1></div>
       <div style="display:flex;gap:6px"><button class="icon-btn" data-act="mesAnt" aria-label="Mês anterior">${ICON.left}</button><button class="icon-btn" data-act="mesSeg" aria-label="Mês seguinte">${ICON.right}</button></div></div>
     <section class="card" style="padding:14px 12px"><div class="cal">${['S', 'T', 'Q', 'Q', 'S', 'S', 'D'].map((x) => `<span class="wd">${x}</span>`).join('')}${cells}</div>
-      <p class="sub" style="margin:10px 4px 0">Verde escuro = marcado no Excel (muda lá).</p></section>
+      <p class="sub" style="margin:10px 4px 0">Violeta = marcado no Excel (muda lá).</p></section>
     <section class="card">
       <div class="row"><span>Dias úteis</span><span><b>${st.uteis}</b> × ${eur(st.vd)}</span></div>
       <div class="row"><span>Fim de semana</span><span><b>${st.fds}</b> × ${eur(st.vf)}</span></div>
@@ -718,8 +720,8 @@ function viewDividas() {
     if (it.k === 'div') {
       const d = it.d; const devo = d.tipo === 'Eu devo';
       return linha(`data-edit="${esc(d.id)}"`, esc(d.pessoa) + (d.desc ? ' · ' + esc(d.desc) : ''),
-        `${devo ? 'Eu devo' : 'Deve-me'}${d.cat ? ' · ' + esc(d.cat) : ''}${d.partilha ? ' · despesa dividida' : ''} · ${prazoTxt(d.prazo)}`, d.falta, devo ? 'var(--red-d)' : '#8A520F',
-        `<button class="btn small" data-pdiv="${esc(d.id)}">${devo ? 'Pagar' : 'Receber'}</button>`, prog(d.pago, d.valor, devo ? '#C2554A' : '#E0A34A'));
+        `${devo ? 'Eu devo' : 'Deve-me'}${d.cat ? ' · ' + esc(d.cat) : ''}${d.partilha ? ' · despesa dividida' : ''} · ${prazoTxt(d.prazo)}`, d.falta, devo ? 'var(--red-d)' : 'var(--amber-d)',
+        `<button class="btn small" data-pdiv="${esc(d.id)}">${devo ? 'Pagar' : 'Receber'}</button>`, prog(d.pago, d.valor, devo ? 'var(--red)' : 'var(--amber)'));
     }
     if (it.k === 'plan') {
       const r = it.r;
@@ -728,13 +730,13 @@ function viewDividas() {
     }
     const x = it.x;
     return linha('', esc(x.nome) + ' · ' + MESES[x.m - 1], `Todos os meses · ${prazoTxt(it.data)}`, x.falta, 'var(--red-d)',
-      `<button class="btn small" data-fixo="${x.y}-${x.m}-${it.i}">Pagar</button>`, prog(x.pago, x.valor, '#C2554A'));
+      `<button class="btn small" data-fixo="${x.y}-${x.m}-${it.i}">Pagar</button>`, prog(x.pago, x.valor, 'var(--red)'));
   };
   return `<main class="page"><div class="top"><div><div class="sub">Dívidas e despesas planeadas</div><h1>Dívidas</h1></div>${syncBtn()}</div>
     ${statusBanner()}
     <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">
       <div style="background:var(--red-l);border-radius:16px;padding:14px"><div class="sub" style="color:var(--red-d)">Tenho de pagar</div><div class="num" style="font-weight:700;font-size:24px;color:var(--red-d)">${eur(aPagar)}</div></div>
-      <div style="background:var(--amber-l);border-radius:16px;padding:14px"><div class="sub" style="color:#8A520F">Devem-me</div><div class="num" style="font-weight:700;font-size:24px;color:#8A520F">${eur(m.divTot.devem)}</div></div></div>
+      <div style="background:var(--amber-l);border-radius:16px;padding:14px"><div class="sub" style="color:var(--amber-d)">Devem-me</div><div class="num" style="font-weight:700;font-size:24px;color:var(--amber-d)">${eur(m.divTot.devem)}</div></div></div>
     <section class="card" style="padding:6px 16px"><h2 style="padding-top:10px">Em aberto</h2>${itens.length ? itens.map(row).join('') : '<p class="muted" style="font-size:14px">Nada em aberto.</p>'}</section>
     <button class="btn ghost" data-act="novaDiv">Nova dívida ou planeada</button>
     <p class="sub">O que pagas ou recebes sai da lista e fica em Registos. Fixos pagos à mão aparecem aqui no mês em que vencem.</p>
